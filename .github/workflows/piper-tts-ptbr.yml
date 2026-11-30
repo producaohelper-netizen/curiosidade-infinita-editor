@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Baixar arquivos oficiais e testar a voz
+      - name: Baixar arquivos oficiais
         shell: bash
         run: |
           set -euo pipefail
@@ -23,10 +23,24 @@ jobs:
           curl --fail --location --retry 3 -o pacote/MODEL_CARD "$base/MODEL_CARD"
           curl --fail --location --retry 3 -o pacote/LICENSE-PIPER https://raw.githubusercontent.com/rhasspy/piper/2023.11.14-2/LICENSE.md
           python3 -m json.tool pacote/pt_BR-faber-medium.onnx.json >/dev/null
-          tar -xzf pacote/piper_linux_x86_64.tar.gz -C teste
-          export LD_LIBRARY_PATH="$PWD/teste/piper:${LD_LIBRARY_PATH:-}"
-          printf '%s\n' 'O tempo é a quarta dimensão. Imagine cada momento da sua vida como uma página de um livro.' | teste/piper/piper --model "$PWD/pacote/pt_BR-faber-medium.onnx" --output_file "$PWD/pacote/amostra_ptbr.wav"
-          python3 -c 'import wave; w=wave.open("pacote/amostra_ptbr.wav"); assert w.getnframes()>0; print(w.getnframes()/w.getframerate(), "segundos")'
+          python3 -m venv teste/venv
+          teste/venv/bin/python -m pip install --disable-pip-version-check piper-tts==1.4.0
+          teste/venv/bin/python - <<'PY'
+          import wave
+          from piper import PiperVoice
+          voice = PiperVoice.load("pacote/pt_BR-faber-medium.onnx")
+          with wave.open("pacote/amostra_ptbr.wav", "wb") as wav:
+              voice.synthesize_wav("O tempo é a quarta dimensão. Imagine cada momento da sua vida como uma página de um livro.", wav)
+          with wave.open("pacote/amostra_ptbr.wav", "rb") as wav:
+              assert wav.getnframes() > 0
+              print("Amostra:", wav.getnframes()/wav.getframerate(), "segundos")
+          PY
+          teste/venv/bin/python -m pip freeze > pacote/requirements-linux.txt
+          # Baixar as dependências em formato wheel para instalação offline no mesmo Python.
+          mkdir -p pacote/wheels
+          teste/venv/bin/python -m pip download --only-binary=:all: -r pacote/requirements-linux.txt -d pacote/wheels
+          # Preservar a configuração original. O executável C++ antigo não é compatível com este modelo.
+          printf '%s\n' 'Use Python 3.12 em Linux x86_64 e instale com: python3 -m pip install --no-index --find-links wheels -r requirements-linux.txt' 'Depois use PiperVoice.load("pt_BR-faber-medium.onnx") e synthesize_wav. O tar.gz original foi preservado apenas como referência; não use o executável antigo com o modelo Faber.' > pacote/LEIA-ME.txt
           (cd pacote && sha256sum piper_linux_x86_64.tar.gz pt_BR-faber-medium.onnx pt_BR-faber-medium.onnx.json > SHA256SUMS)
       - name: Disponibilizar pacote ZIP
         uses: actions/upload-artifact@v4
