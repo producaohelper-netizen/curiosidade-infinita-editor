@@ -1,0 +1,37 @@
+name: Piper TTS - pacote PT-BR
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/piper-tts-ptbr.yml'
+permissions:
+  contents: read
+jobs:
+  pacote:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Baixar arquivos oficiais e testar a voz
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p pacote teste
+          base=https://huggingface.co/rhasspy/piper-voices/resolve/main/pt/pt_BR/faber/medium
+          curl --fail --location --retry 3 -o pacote/piper_linux_x86_64.tar.gz https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_linux_x86_64.tar.gz
+          curl --fail --location --retry 3 -o pacote/pt_BR-faber-medium.onnx "$base/pt_BR-faber-medium.onnx"
+          curl --fail --location --retry 3 -o pacote/pt_BR-faber-medium.onnx.json "$base/pt_BR-faber-medium.onnx.json"
+          curl --fail --location --retry 3 -o pacote/MODEL_CARD "$base/MODEL_CARD"
+          curl --fail --location --retry 3 -o pacote/LICENSE-PIPER https://raw.githubusercontent.com/rhasspy/piper/2023.11.14-2/LICENSE.md
+          python3 -m json.tool pacote/pt_BR-faber-medium.onnx.json >/dev/null
+          tar -xzf pacote/piper_linux_x86_64.tar.gz -C teste
+          export LD_LIBRARY_PATH="$PWD/teste/piper:${LD_LIBRARY_PATH:-}"
+          printf '%s\n' 'O tempo é a quarta dimensão. Imagine cada momento da sua vida como uma página de um livro.' | teste/piper/piper --model "$PWD/pacote/pt_BR-faber-medium.onnx" --output_file "$PWD/pacote/amostra_ptbr.wav"
+          python3 -c 'import wave; w=wave.open("pacote/amostra_ptbr.wav"); assert w.getnframes()>0; print(w.getnframes()/w.getframerate(), "segundos")'
+          (cd pacote && sha256sum piper_linux_x86_64.tar.gz pt_BR-faber-medium.onnx pt_BR-faber-medium.onnx.json > SHA256SUMS)
+      - name: Disponibilizar pacote ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: Piper-TTS-PTBR-Faber-Linux-x86_64
+          path: pacote/
+          if-no-files-found: error
+          retention-days: 90
