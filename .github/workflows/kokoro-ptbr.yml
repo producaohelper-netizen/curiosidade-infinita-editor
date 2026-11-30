@@ -1,0 +1,43 @@
+name: Kokoro - voz brasileira offline
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/kokoro-ptbr.yml'
+permissions:
+  contents: read
+jobs:
+  pacote:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Baixar modelo e dependencias
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p pacote/wheels
+          base=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1
+          curl -fL --retry 3 "$base/kokoro-v1.0.int8.onnx" -o pacote/kokoro.onnx
+          curl -fL --retry 3 "$base/voices-v1.0.bin" -o pacote/voices.bin
+          python -m pip install kokoro-onnx
+          python -m pip freeze > pacote/requirements.txt
+          python -m pip download --only-binary=:all: -r pacote/requirements.txt -d pacote/wheels
+          python - <<'PY'
+          import wave
+          import numpy as np
+          from kokoro_onnx import Kokoro
+          k=Kokoro("pacote/kokoro.onnx","pacote/voices.bin")
+          a,sr=k.create("O tempo é a quarta dimensão. Você já imaginou isso?",voice="pm_alex",lang="pt-br")
+          assert np.isfinite(a).all() and len(a)>0
+          with wave.open("pacote/amostra.wav","wb") as w:
+              w.setnchannels(1);w.setsampwidth(2);w.setframerate(sr);w.writeframes((np.clip(a,-1,1)*32767).astype("<i2").tobytes())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kokoro-PTBR-Offline
+          path: pacote/
+          retention-days: 90
+          if-no-files-found: error
